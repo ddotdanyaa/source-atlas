@@ -1,0 +1,23 @@
+name: Browser control for record switches
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  control:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --ignore-scripts --no-audit --no-fund --save-exact react@19.2.8 react-dom@19.2.8 esbuild@0.25.12 playwright-core@1.56.1
+      - run: ./node_modules/.bin/esbuild panel_entry.js --bundle --minify --outfile=panel.js && node check_panel.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-controls
+          path: |
+            observed/
+            package-lock.json
+          retention-days: 14
