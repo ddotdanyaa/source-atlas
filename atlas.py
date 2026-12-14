@@ -38,6 +38,8 @@ def opaque(data):
         return 'lfs_pointer'
     return None
 
+SOURCE_BYTES=160000000
+SOURCE_SECONDS=160
 def scan(line):
     host,repo,rev=line.split()
     assert re.fullmatch(r'[\w.-]+/[\w.-]+',repo) and re.fullmatch('[a-f0-9]{40}',rev)
@@ -64,7 +66,7 @@ def scan(line):
                     meta['files']+=1
                     path=x.filename.partition('/')[2]
                     if Path(path).suffix not in EXT:continue
-                    reason=('file_size' if x.file_size>750000 else 'total_size' if total+x.file_size>160000000 else 'elapsed' if time.monotonic()-start>160 else None)
+                    reason=('file_size' if x.file_size>750000 else 'total_size' if total+x.file_size>SOURCE_BYTES else 'elapsed' if time.monotonic()-start>SOURCE_SECONDS else None)
                     if reason:
                         reasons[reason]+=1;meta['skipped']+=1;continue
                     total+=x.file_size

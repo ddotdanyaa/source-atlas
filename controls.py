@@ -68,6 +68,13 @@ def merge():
     p.write_text(json.dumps(report,indent=2))
 if __name__=='__main__':
     atlas.CORPUS='corpus.txt';atlas.SHARDS=20;atlas.LIMIT_MB=2048
+    if sys.argv[2:]==['retry']:
+        atlas.CORPUS='controls_retry.txt'
+        keys=Path(atlas.CORPUS).read_text().splitlines()
+        if len(keys)!=atlas.SHARDS or not set(keys)<=set(Path('corpus.txt').read_text().splitlines()):
+            raise ValueError('invalid subset')
+        atlas.SOURCE_BYTES=768000000
+        atlas.SOURCE_SECONDS=480
     atlas.EXT=set(b.grammar);atlas.analyze=extract
     atlas.main()
     if sys.argv[1]=='merge':merge()
