@@ -68,8 +68,10 @@ def scan(line):
     except Exception as e:meta.update(status='error',reason=type(e).__name__+' '+str(e)[:80])
     meta['seconds']=round(time.monotonic()-start,2)
     return meta
+CORPUS='recheck.txt'
+SHARDS=10
 def main():
-    lines=Path('recheck.txt').read_text().splitlines()
+    lines=Path(CORPUS).read_text().splitlines()
     if len(set(lines))!=len(lines):raise ValueError('duplicate revision')
     if sys.argv[1]=='merge':
         rows=[json.loads(l) for f in Path('out').glob('summary-*.jsonl') for l in f.read_text().splitlines()]
@@ -82,7 +84,7 @@ def main():
         return
     i=int(sys.argv[1]);Path('out').mkdir(exist_ok=True)
     with ProcessPoolExecutor(2) as pool,open(f'out/summary-{i}.jsonl','w') as f:
-        for x in pool.map(scan,lines[i::10]):
+        for x in pool.map(scan,lines[i::SHARDS]):
             print(json.dumps(x),file=f,flush=True)
             print(x['repo'],x['status'],x['read'],flush=True)
 if __name__=='__main__':main()
