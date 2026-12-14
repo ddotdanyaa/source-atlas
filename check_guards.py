@@ -14,3 +14,6 @@ guard=rows('py','def do_undo(self,x):\n if x: return\n self.cmd_undo()\n self.st
 assert guard and 'recovery' in guard[0][3]
 assert guard[0][-1]==[[3,'call:cmd_undo'],[4,'write:flag']]
 assert rows('js','function doUndo(x){if(x) return; apply()}')
+
+long_path=rows('py','def retry(x):\n if x:\n'+'  work()\n'*9+'  raise ValueError()\n else: return')
+assert [12,'throw'] in long_path[0][4]

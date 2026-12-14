@@ -61,7 +61,7 @@ def extract(path,data):
                             if target and target.type in ('identifier','field_identifier','attribute','member_expression','selector_expression','field_expression'):
                                 v='call:'+name(target).split('.')[-1]
                         if v:out.append([x.start_point.row+1,v])
-                    return sorted(out)[:8]
+                    return sorted(out)
                 a,c=describe(yes),describe(no)
                 end=b.end_point.row+1
                 if no is None and b.parent==body:
@@ -71,13 +71,12 @@ def extract(path,data):
                         final=yes.named_children[-1]
                     if final.type not in ('return_statement','throw_statement','raise_statement'):continue
                     nxt=b.next_named_sibling
-                    while nxt and len(c)<8:
+                    while nxt:
                         if nxt.type not in ('comment','expression_statement','return_statement','throw_statement','raise_statement','lexical_declaration','local_variable_declaration','assignment_statement','short_var_declaration'):break
                         c.extend(describe(nxt))
                         end=nxt.end_point.row+1
                         if effect(nxt):break
                         nxt=nxt.next_named_sibling
-                    c=c[:8]
                 if not a or not c or {v for _,v in a}=={v for _,v in c}:continue
                 names=' '.join([label]+[v for _,v in a+c])
                 split=re.sub(r'(?<=[a-z])(?=[A-Z])',' ',names.replace('_',' '))
