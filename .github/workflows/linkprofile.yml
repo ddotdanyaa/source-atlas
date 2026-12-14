@@ -1,0 +1,41 @@
+name: Check static test call denominators
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49416448413
+          github-token: ${{ github.token }}
+          name: report
+          path: calls
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49411625220
+          github-token: ${{ github.token }}
+          name: report
+          path: selection
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49409308670
+          github-token: ${{ github.token }}
+          name: report
+          path: signals
+      - run: python link_profile.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crosscheck
+          path: |
+            counts.jsonl
+            examples.jsonl
+          retention-days: 14
+          if-no-files-found: error
