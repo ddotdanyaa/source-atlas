@@ -55,6 +55,7 @@ jobs:
           path: |
             report.json
             groups.jsonl
+            additional.jsonl
             examples.jsonl
             out/counts-*.jsonl
             

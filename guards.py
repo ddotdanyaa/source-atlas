@@ -71,6 +71,7 @@ def pack(batch):
             with (out/f'counts-{batch}.jsonl').open('a') as f:print(json.dumps([key,cnt]),file=f)
 def merge():
     import itertools
+    from guard_pairs import Witnesses
     totals=collections.Counter()
     expected=set(Path(atlas.CORPUS).read_text().splitlines())
     rows=[json.loads(line) for p in Path('out').glob('counts-*.jsonl') for line in p.read_text().splitlines()]
@@ -83,16 +84,17 @@ def merge():
         for l in stream.stdout:
             ext,cond,full,raw,entire,ref=l.rstrip(b'\n').split(b'\t')
             yield (ext,cond),full,raw,entire,ref
-    with open('examples.jsonl','w') as examples,open('groups.jsonl','w') as index:
+    with open('examples.jsonl','w') as examples,open('groups.jsonl','w') as index,open('additional.jsonl','w') as changes:
         for (ext,cond),items in itertools.groupby(parsed(),key=lambda x:x[0]):
             first=next(items);totals['rows']+=1
             other=next(items,None)
             if other is None:continue
-            projects=set();witness={};seen={};count=0
+            projects=set();witness={};seen={};count=0;exact=Witnesses()
             for _,full,raw,entire,encoded in itertools.chain([first,other],items):
                 ref=json.loads(encoded);repo=ref[0].split()[1].casefold()
                 projects.add(repo);count+=1
                 item=[ref,full.decode(),raw.decode(),entire.decode()]
+                exact.add(repo,item)
                 for k,token in [('full',full),('raw',raw),('condition',b'*')]:
                     old=seen.setdefault((k,token),(repo,item))
                     if old[0]==repo:continue
@@ -106,13 +108,18 @@ def merge():
             if len(projects)<2:continue
             totals['multi_repo_groups']+=1
             print(json.dumps([ext.decode(),cond.decode(),count,len(projects)]),file=index)
-            for label,pair in witness.items():
+            assert witness.keys()<=exact.pairs.keys()
+            for label,pair in exact.pairs.items():
+                if label not in witness:
+                    totals['additional_'+label]+=1
+                    print(json.dumps([label,cond.decode(),pair]),file=changes)
+                else:pair=witness[label]
                 totals[label]+=1
                 print(json.dumps([label,cond.decode(),pair]),file=examples)
     if stream.wait() or totals['rows']!=totals['kept']:raise ValueError(totals)
     report=json.loads(Path('report.json').read_text())
     report.update(metric='if_statements_and_filtered_candidates',groups=totals,
-                  limitations='One witness per observed class per condition. First representative comparisons only. Bindings are syntactic. Counts of classes are lower bounds.')
+                  limitations='One witness per class per extension and parameterized condition. Only filtered rows. Bindings are syntactic. Semantic equality is not established.')
     Path('report.json').write_text(json.dumps(report,indent=2))
     print(totals)
 if __name__=='__main__':
