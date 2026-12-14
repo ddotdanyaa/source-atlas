@@ -63,7 +63,7 @@ def pack(batch):
                     assert (repo,sha)==(row['repo'],row['sha'])
                     assert len(items)==count and count+sum(skips.values())==sites
                     cnt.update(skips)
-                    for a,z,i,j,c,f,raw,allraw in items:
+                    for a,z,i,j,c,f,raw,allraw,*extra in items:
                         ref=json.dumps([key,path,digest,a,z,i,j,error],separators=(',',':'))
                         print(Path(path).suffix,c,f,raw,allraw,ref,sep='\t',file=dest)
                         cnt['kept']+=1
