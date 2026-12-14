@@ -1,0 +1,31 @@
+name: Cross-project index
+on: workflow_dispatch
+permissions:
+  contents: read
+  actions: read
+jobs:
+  index:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49362213861
+          pattern: batch-*
+          path: first
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49363440774
+          pattern: batch-*
+          path: retry
+      - run: python3 compare.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: index
+          path: analysis
+          retention-days: 30
+
