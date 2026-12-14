@@ -6,7 +6,7 @@ def compare(before,after):
     return dict(added=list(map(json.loads,(b-a).elements())),lost=list(map(json.loads,(a-b).elements())))
 
 def main():
-    import behavior,baseline,hashlib,zipfile,tempfile,urllib.request
+    import behavior,baseline,hashlib,zipfile,tempfile,urllib.request,atlas
     from pathlib import Path
     from importlib.metadata import version
     line,=[v for v in Path('corpus.txt').read_text().splitlines() if v.split()[1]=='maxritter/qualitylayer']
@@ -37,6 +37,13 @@ def main():
                     stats['bytes']+=x.file_size
                     if stats['bytes']>512*1024**2:raise ValueError('expanded size')
                     data=z.read(x)
+                    reason=atlas.opaque(data)
+                    if reason:
+                        entry.update(skip=reason,digest=hashlib.sha256(data).hexdigest())
+                        stats['skip']+=1
+                        stats[reason]+=1
+                        print(json.dumps(entry),file=f)
+                        continue
                     a,b=[m.extract(path,data) for m in (baseline,behavior)]
                     assert a[1]==b[1]==hashlib.sha256(data).hexdigest() and a[3:5]==b[3:5]
                     entry.update(digest=b[1],parse_error=b[4],old=len(a[5]),new=len(b[5]),**compare(a[5],b[5]))

@@ -32,6 +32,12 @@ def analyze(path,data):
                     edges.append([n.lineno,n.func.id])
         except (ValueError,SyntaxError,RecursionError,OverflowError):errors=1
     return [path,hashlib.sha256(data).hexdigest(),first,defs,errors,edges[:100],len(edges)]
+def opaque(data):
+    if data.startswith(b'\x00GITCRYPT\x00'):return 'gitcrypt'
+    if len(data)<1024 and re.fullmatch(rb'version https://git-lfs\.github\.com/spec/v1\r?\noid sha256:[0-9a-f]{64}\r?\nsize [0-9]+\r?\n?',data):
+        return 'lfs_pointer'
+    return None
+
 def scan(line):
     host,repo,rev=line.split()
     assert re.fullmatch(r'[\w.-]+/[\w.-]+',repo) and re.fullmatch('[a-f0-9]{40}',rev)
@@ -51,17 +57,23 @@ def scan(line):
             meta['extensions']=collections.Counter(Path(x.filename).suffix[:18] for x in z.infolist() if not x.is_dir()).most_common(10)
             if host=='github.com' and z.comment.decode()!=rev:raise ValueError('revision mismatch')
             meta['status']='ok';total=0
+            reasons=meta['skip_reasons']=collections.Counter()
             with open('out/'+hashlib.sha256(line.encode()).hexdigest()+'.jsonl','w') as f:
                 for x in z.infolist():
                     if x.is_dir():continue
                     meta['files']+=1
                     path=x.filename.partition('/')[2]
                     if Path(path).suffix not in EXT:continue
-                    if x.file_size>750000 or total+x.file_size>160000000 or time.monotonic()-start>160:
-                        meta['skipped']+=1;continue
+                    reason=('file_size' if x.file_size>750000 else 'total_size' if total+x.file_size>160000000 else 'elapsed' if time.monotonic()-start>160 else None)
+                    if reason:
+                        reasons[reason]+=1;meta['skipped']+=1;continue
                     total+=x.file_size
-                    item=analyze(path,z.read(x))
-                    if not item:meta['skipped']+=1;continue
+                    data=z.read(x)
+                    reason=opaque(data)
+                    if reason:
+                        reasons[reason]+=1;meta['skipped']+=1;continue
+                    item=analyze(path,data)
+                    if not item:reasons['no_result']+=1;meta['skipped']+=1;continue
                     meta['read']+=1;meta['definitions']+=item[3];meta['parse_errors']+=item[4];meta['calls']+=item[6]
                     if item[2] or item[5]:print(json.dumps([repo,rev,*item]),file=f)
             if meta['skipped'] or meta['parse_errors'] or not meta['read']:meta['status']='partial'
