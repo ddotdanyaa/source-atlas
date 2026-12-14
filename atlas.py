@@ -1,5 +1,5 @@
 """Static source atlas. Archives are read in memory, never extracted or executed."""
-import ast, collections, csv, hashlib, io, json, os, re, sys, time, urllib.request, zipfile
+import tempfile, ast, collections, csv, hashlib, io, json, os, re, sys, time, urllib.request, zipfile
 from pathlib import Path
 from concurrent.futures import ProcessPoolExecutor
 SIGNALS={
@@ -40,10 +40,15 @@ def scan(line):
     meta=dict(repo=repo,sha=rev,host=host,status='error',files=0,read=0,skipped=0,definitions=0,parse_errors=0,calls=0)
     start=time.monotonic()
     try:
-        cap=110*1024*1024
-        with urllib.request.urlopen(url,timeout=45) as res:raw=res.read(cap+1)
-        if len(raw)>cap:raise ValueError('download limit')
-        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        cap=512*1024*1024
+        with tempfile.TemporaryFile() as raw:
+            with urllib.request.urlopen(url,timeout=75) as res:
+                while data:=res.read(262144):
+                    raw.write(data)
+                    if raw.tell()>cap:raise ValueError('download limit')
+            raw.seek(0)
+            z=zipfile.ZipFile(raw)
+            meta['extensions']=collections.Counter(Path(x.filename).suffix[:18] for x in z.infolist() if not x.is_dir()).most_common(10)
             if host=='github.com' and z.comment.decode()!=rev:raise ValueError('revision mismatch')
             meta['status']='ok';total=0
             with open('out/'+hashlib.sha256(line.encode()).hexdigest()+'.jsonl','w') as f:
@@ -64,7 +69,7 @@ def scan(line):
     meta['seconds']=round(time.monotonic()-start,2)
     return meta
 def main():
-    lines=Path('corpus.txt').read_text().splitlines()
+    lines=Path('recheck.txt').read_text().splitlines()
     if len(set(lines))!=len(lines):raise ValueError('duplicate revision')
     if sys.argv[1]=='merge':
         rows=[json.loads(l) for f in Path('out').glob('summary-*.jsonl') for l in f.read_text().splitlines()]
@@ -77,7 +82,7 @@ def main():
         return
     i=int(sys.argv[1]);Path('out').mkdir(exist_ok=True)
     with ProcessPoolExecutor(2) as pool,open(f'out/summary-{i}.jsonl','w') as f:
-        for x in pool.map(scan,lines[i::20]):
+        for x in pool.map(scan,lines[i::10]):
             print(json.dumps(x),file=f,flush=True)
             print(x['repo'],x['status'],x['read'],flush=True)
 if __name__=='__main__':main()
