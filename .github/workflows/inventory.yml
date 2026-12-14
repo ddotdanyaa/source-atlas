@@ -1,0 +1,26 @@
+name: Zero read inventory
+on: workflow_dispatch
+permissions:
+  contents: read
+  actions: read
+jobs:
+  index:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49381040936
+          name: report
+          path: baseline
+      - run: python3 -m unittest && python3 inventory.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: inventory
+          path: inventory.jsonl
+          retention-days: 14
