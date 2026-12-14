@@ -1,0 +1,83 @@
+"""Static source atlas. Archives are read in memory, never extracted or executed."""
+import ast, collections, csv, hashlib, io, json, os, re, sys, time, urllib.request, zipfile
+from pathlib import Path
+from concurrent.futures import ProcessPoolExecutor
+SIGNALS={
+ 'evaluation':r'\b(?:evaluate|evaluator|score|benchmark|validation|metric|eval_set)\w*',
+ 'transfer':r'\b(?:publish|export|import_artifact|registry|promote|checkpoint|artifact|release)\w*',
+ 'recovery':r'\b(?:retry|rollback|undo|restore|resume|compensat|idempoten|cancel)\w*',
+ 'dispatch':r'\b(?:queue|worker|schedule|dispatch|workflow|orchestrat|task_id)\w*',
+ 'resource':r'\b(?:budget|cost|quota|rate_limit|billing|token_usage)\w*',
+ 'approval':r'\b(?:approval|authorize|permission|consent|policy|review)\w*',
+ 'experience':r'\b(?:experience|learn|feedback|memory|skill|optimizer|evolution|mutate)\w*',
+ 'interface':r'\b(?:render|canvas|dashboard|editor|diagram|viewport|widget)\w*',
+ 'research':r'\b(?:citation|retriev|provenance|evidence|reference|research|synthesis)\w*'}
+RX=re.compile('|'.join('(?P<'+k+'>'+v+')' for k,v in SIGNALS.items()),re.I)
+EXT=set('.py .js .jsx .ts .tsx .rs .go .java .kt .rb .cs .cpp .c .scala .swift .php .sh .yaml .yml .toml'.split())
+def analyze(path,data):
+    if b'\0' in data:return None
+    s=data.decode('utf8','replace')
+    first={}
+    for m in RX.finditer(s):
+        if m.lastgroup not in first:first[m.lastgroup]=s.count('\n',0,m.start())+1
+        if len(first)==len(SIGNALS):break
+    edges=[];defs=errors=0
+    if path.endswith('.py'):
+        try:
+            tree=ast.parse(s)
+            local=collections.Counter(n.name for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)))
+            for n in ast.walk(tree):
+                if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)):defs+=1
+                if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and local[n.func.id]==1:
+                    edges.append([n.lineno,n.func.id])
+        except (ValueError,SyntaxError,RecursionError,OverflowError):errors=1
+    return [path,hashlib.sha256(data).hexdigest(),first,defs,errors,edges[:100],len(edges)]
+def scan(line):
+    host,repo,rev=line.split()
+    assert re.fullmatch(r'[\w.-]+/[\w.-]+',repo) and re.fullmatch('[a-f0-9]{40}',rev)
+    assert host in ('github.com','codeberg.org')
+    url=('https://codeload.github.com/'+repo+'/zip/'+rev if host=='github.com' else 'https://codeberg.org/'+repo+'/archive/'+rev+'.zip')
+    meta=dict(repo=repo,sha=rev,host=host,status='error',files=0,read=0,skipped=0,definitions=0,parse_errors=0,calls=0)
+    start=time.monotonic()
+    try:
+        cap=110*1024*1024
+        with urllib.request.urlopen(url,timeout=45) as res:raw=res.read(cap+1)
+        if len(raw)>cap:raise ValueError('download limit')
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            if host=='github.com' and z.comment.decode()!=rev:raise ValueError('revision mismatch')
+            meta['status']='ok';total=0
+            with open('out/'+hashlib.sha256(line.encode()).hexdigest()+'.jsonl','w') as f:
+                for x in z.infolist():
+                    if x.is_dir():continue
+                    meta['files']+=1
+                    path=x.filename.partition('/')[2]
+                    if Path(path).suffix not in EXT:continue
+                    if x.file_size>750000 or total+x.file_size>160000000 or time.monotonic()-start>160:
+                        meta['skipped']+=1;continue
+                    total+=x.file_size
+                    item=analyze(path,z.read(x))
+                    if not item:meta['skipped']+=1;continue
+                    meta['read']+=1;meta['definitions']+=item[3];meta['parse_errors']+=item[4];meta['calls']+=item[6]
+                    if item[2] or item[5]:print(json.dumps([repo,rev,*item]),file=f)
+            if meta['skipped'] or meta['parse_errors'] or not meta['read']:meta['status']='partial'
+    except Exception as e:meta.update(status='error',reason=type(e).__name__+' '+str(e)[:80])
+    meta['seconds']=round(time.monotonic()-start,2)
+    return meta
+def main():
+    lines=Path('corpus.txt').read_text().splitlines()
+    if len(set(lines))!=len(lines):raise ValueError('duplicate revision')
+    if sys.argv[1]=='merge':
+        rows=[json.loads(l) for f in Path('out').glob('summary-*.jsonl') for l in f.read_text().splitlines()]
+        keys=[' '.join([x['host'],x['repo'],x['sha']]) for x in rows]
+        missing=sorted(set(lines)-set(keys))
+        report=dict(expected=len(lines),received=len(rows),missing=missing,status=dict(collections.Counter(x['status'] for x in rows)),totals={k:sum(r[k] for r in rows) for k in ('files','read','skipped','parse_errors','definitions','calls')})
+        Path('report.json').write_text(json.dumps(report,indent=2))
+        print(report['status'],report['totals'])
+        if missing or sorted(keys)!=sorted(lines) or not any(x['read'] for x in rows):raise ValueError('incomplete benchmark')
+        return
+    i=int(sys.argv[1]);Path('out').mkdir(exist_ok=True)
+    with ProcessPoolExecutor(2) as pool,open(f'out/summary-{i}.jsonl','w') as f:
+        for x in pool.map(scan,lines[i::20]):
+            print(json.dumps(x),file=f,flush=True)
+            print(x['repo'],x['status'],x['read'],flush=True)
+if __name__=='__main__':main()
