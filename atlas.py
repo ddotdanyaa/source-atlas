@@ -40,7 +40,7 @@ def scan(line):
     meta=dict(repo=repo,sha=rev,host=host,status='error',files=0,read=0,skipped=0,definitions=0,parse_errors=0,calls=0)
     start=time.monotonic()
     try:
-        cap=512*1024*1024
+        cap=LIMIT_MB*1024*1024
         with tempfile.TemporaryFile() as raw:
             with urllib.request.urlopen(url,timeout=75) as res:
                 while data:=res.read(262144):
@@ -70,6 +70,7 @@ def scan(line):
     return meta
 CORPUS='recheck.txt'
 SHARDS=10
+LIMIT_MB=512
 def main():
     lines=Path(CORPUS).read_text().splitlines()
     if len(set(lines))!=len(lines):raise ValueError('duplicate revision')
