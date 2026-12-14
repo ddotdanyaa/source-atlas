@@ -40,6 +40,7 @@ def opaque(data):
 
 SOURCE_BYTES=160000000
 SOURCE_SECONDS=160
+DOWNLOAD_TIMEOUT=75
 def scan(line):
     host,repo,rev=line.split()
     assert re.fullmatch(r'[\w.-]+/[\w.-]+',repo) and re.fullmatch('[a-f0-9]{40}',rev)
@@ -50,7 +51,7 @@ def scan(line):
     try:
         cap=LIMIT_MB*1024*1024
         with tempfile.TemporaryFile() as raw:
-            with urllib.request.urlopen(url,timeout=75) as res:
+            with urllib.request.urlopen(url,timeout=DOWNLOAD_TIMEOUT) as res:
                 while data:=res.read(262144):
                     raw.write(data)
                     if raw.tell()>cap:raise ValueError('download limit')
