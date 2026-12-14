@@ -17,3 +17,9 @@ assert rows('js','function doUndo(x){if(x) return; apply()}')
 
 long_path=rows('py','def retry(x):\n if x:\n'+'  work()\n'*9+'  raise ValueError()\n else: return')
 assert [12,'throw'] in long_path[0][4]
+
+assert rows('py','def retry(x):\n with lock():\n  if x: return\n  notify()')[0][1:3]==[3,4]
+assert rows('py','def retry(x):\n if x:\n  if empty(): raise ValueError()\n  apply()')[0][1:3]==[3,4]
+assert not rows('js','function retry(x){if(x) if(y) return; publish();}')
+assert behavior.extract('x.py',b'def f(x):\n if x: return\n g()',include_unclassified=True)[5][0][3]==[]
+assert not rows('py','def retry(x):\n if x: return\n while active(): publish()')

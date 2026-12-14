@@ -28,7 +28,7 @@ def effect(n):
         v=n.named_children[-1]
         return 'return:'+(name(v) if name(v) in ('true','false','True','False','None','null','0','1') else v.type)
     return ''
-def extract(path,data):
+def extract(path,data,*,include_unclassified=False):
     ext=Path(path).suffix
     if ext not in parsers:parsers[ext]=ts.Parser(ts.Language(grammar[ext]()))
     t=parsers[ext].parse(data)
@@ -64,7 +64,7 @@ def extract(path,data):
                     return sorted(out)
                 a,c=describe(yes),describe(no)
                 end=b.end_point.row+1
-                if no is None and b.parent==body:
+                if no is None and (b.parent==body or b.parent.type in ('block','statement_block','statement_list')):
                     # Only direct terminating guards and straight-line successors.
                     final=yes
                     if yes.type in ('block','statement_block') and yes.named_children:
@@ -81,7 +81,7 @@ def extract(path,data):
                 names=' '.join([label]+[v for _,v in a+c])
                 split=re.sub(r'(?<=[a-z])(?=[A-Z])',' ',names.replace('_',' '))
                 tags=sorted({m.lastgroup for m in atlas.RX.finditer(names+' '+split)})
-                if tags:rows.append([label,b.start_point.row+1,end,tags,a,c])
+                if tags or include_unclassified:rows.append([label,b.start_point.row+1,end,tags,a,c])
         else:stack.extend(f.named_children)
     return [path,atlas.hashlib.sha256(data).hexdigest(),bool(rows),count,int(t.root_node.has_error),rows,len(rows)]
 def pairs(group):
