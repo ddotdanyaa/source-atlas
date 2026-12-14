@@ -1,0 +1,42 @@
+name: Recover missing dependency scope rows
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49416448413
+          github-token: ${{ github.token }}
+          name: report
+          path: calls
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49417653506
+          github-token: ${{ github.token }}
+          name: report
+          path: old
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 49417237057
+          github-token: ${{ github.token }}
+          name: crosscheck
+          path: profile
+      - run: python check_location.py && python recover_location.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crosscheck
+          path: |
+            recovery.jsonl
+            comparison.jsonl
+            delta.json
+          retention-days: 14
+          if-no-files-found: error
