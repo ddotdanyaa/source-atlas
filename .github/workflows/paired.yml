@@ -1,0 +1,29 @@
+name: Paired analysis
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --only-binary=":all:" tree-sitter==0.25.2 tree-sitter-python tree-sitter-typescript tree-sitter-go tree-sitter-rust tree-sitter-java tree-sitter-javascript
+      - run: git show d7d2b3450fb19fdbaa21168fac2ea6c125dd4f45:behavior.py > baseline.py
+      - run: python -m unittest && python check_guards.py && python paired.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paired
+          path: |
+            paired.json
+            paired.jsonl
+          if-no-files-found: error
+          retention-days: 14
+
