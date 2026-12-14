@@ -59,11 +59,47 @@ def extract(path,data):
                         if v:out.append([x.start_point.row+1,v])
                     return sorted(out)[:8]
                 a,c=describe(yes),describe(no)
+                end=b.end_point.row+1
+                if no is None and b.parent==body:
+                    # Only direct terminating guards and straight-line successors.
+                    final=yes
+                    if yes.type in ('block','statement_block') and yes.named_children:
+                        final=yes.named_children[-1]
+                    if final.type not in ('return_statement','throw_statement','raise_statement'):continue
+                    nxt=b.next_named_sibling
+                    while nxt and len(c)<8:
+                        if nxt.type not in ('comment','expression_statement','return_statement','throw_statement','raise_statement','lexical_declaration','local_variable_declaration','assignment_statement','short_var_declaration'):break
+                        c.extend(describe(nxt))
+                        end=nxt.end_point.row+1
+                        if effect(nxt):break
+                        nxt=nxt.next_named_sibling
+                    c=c[:8]
                 if not a or not c or {v for _,v in a}=={v for _,v in c}:continue
                 tags=sorted({m.lastgroup for m in atlas.RX.finditer(' '.join([label]+[v for _,v in a+c]))})
-                if tags:rows.append([label,b.start_point.row+1,b.end_point.row+1,tags,a,c])
+                if tags:rows.append([label,b.start_point.row+1,end,tags,a,c])
         else:stack.extend(f.named_children)
     return [path,atlas.hashlib.sha256(data).hexdigest(),bool(rows),count,int(t.root_node.has_error),rows,len(rows)]
+def pairs(group):
+    # One reproducible witness per name and shared topic. No semantic verdict.
+    topics=collections.defaultdict(list)
+    for row in sorted(group):
+        for tag in row[6]:topics[tag].append(row)
+    emitted=set()
+    def signature(row):
+        return tuple(frozenset(v for _,v in half) for half in row[7:9])
+    for tag in sorted(topics):
+        items=topics[tag]
+        if len({x[0] for x in items})<2 or len({signature(x) for x in items})<2:continue
+        for i,x in enumerate(items):
+            sig=signature(x)
+            other=next((y for y in items[i+1:] if x[0]!=y[0] and x[-1]!=y[-1] and sig!=signature(y)),None)
+            if other:
+                key=json.dumps([x,other])
+                if key not in emitted:
+                    emitted.add(key)
+                    yield [x,other]
+                break
+
 def summarize():
     by=collections.defaultdict(list);counts=collections.Counter(); witnesses={};revs=set()
     for p in Path('out').glob('*.jsonl'):
@@ -77,22 +113,20 @@ def summarize():
                     counts[tag]+=1
                     k=(repo,sha,tag)
                     rank=(bool(re.search(r'test|fixtures|demo|examples|vendor',path,re.I)),error,end-start,path,start)
-                    if k not in witnesses or rank<witnesses[k][0]:witnesses[k]=(rank,sample)
-                if len(by[label])<50:by[label].append(sample)
+                    if k not in witnesses or (rank,sample)<witnesses[k]:witnesses[k]=(rank,sample)
+                by[label].append(sample)
     with open('examples.jsonl','w') as f:
-        for _,row in witnesses.values():print(json.dumps(row),file=f)
+        for _,row in sorted(witnesses.values()):print(json.dumps(row),file=f)
     conflicts=0
     with open('differences.jsonl','w') as f:
-        for label,group in by.items():
-            first=group[0]
-            def effects(x):return [{v for _,v in half} for half in x[7:9]]
-            for other in group[1:]:
-                if first[0]!=other[0] and first[-1]!=other[-1] and effects(first)!=effects(other):
-                    print(json.dumps([first,other]),file=f);conflicts+=1;break
+        for label in sorted(by):
+            for pair in pairs(by[label]):
+                print(json.dumps(pair),file=f);conflicts+=1
     print(len(revs),counts,conflicts)
     if not revs or not conflicts:raise ValueError('no comparisons')
 if __name__=='__main__':
     atlas.CORPUS='corpus.txt';atlas.SHARDS=20
+    atlas.LIMIT_MB=2048
     atlas.EXT=set(grammar)
     atlas.analyze=extract
     atlas.main()

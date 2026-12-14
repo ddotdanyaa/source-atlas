@@ -79,6 +79,12 @@ def main():
         keys=[' '.join([x['host'],x['repo'],x['sha']]) for x in rows]
         missing=sorted(set(lines)-set(keys))
         report=dict(expected=len(lines),received=len(rows),missing=missing,status=dict(collections.Counter(x['status'] for x in rows)),totals={k:sum(r[k] for r in rows) for k in ('files','read','skipped','parse_errors','definitions','calls')})
+        report['zero_read']=[x['repo']+'@'+x['sha'] for x in rows if not x['read']]
+        report['coverage']='incomplete' if missing or any(x['status']!='ok' or not x['read'] for x in rows) else 'within_filter'
+        report['metric']='branch_candidates' if analyze.__name__=='extract' else 'local_call_candidates'
+        if 'GITHUB_STEP_SUMMARY' in os.environ:
+            with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as log:
+                print('Receipt check only. Coverage:',report['coverage'],'Zero reads:',len(report['zero_read']),report['status'],file=log)
         Path('report.json').write_text(json.dumps(report,indent=2))
         print(report['status'],report['totals'])
         if missing or sorted(keys)!=sorted(lines) or not any(x['read'] for x in rows):raise ValueError('incomplete benchmark')
