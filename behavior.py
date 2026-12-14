@@ -52,6 +52,10 @@ def extract(path,data):
                     out=[]
                     for x in [n,*children(n)]:
                         v=effect(x)
+                        if x.type in ('assignment','assignment_expression'):
+                            target=x.child_by_field_name('left')
+                            if target and target.type in ('attribute','member_expression'):
+                                v='write:'+name(target).split('.')[-1]
                         if x.type in calls:
                             target=x.child_by_field_name('function') or x.child_by_field_name('name')
                             if target and target.type in ('identifier','field_identifier','attribute','member_expression','selector_expression','field_expression'):
@@ -75,7 +79,9 @@ def extract(path,data):
                         nxt=nxt.next_named_sibling
                     c=c[:8]
                 if not a or not c or {v for _,v in a}=={v for _,v in c}:continue
-                tags=sorted({m.lastgroup for m in atlas.RX.finditer(' '.join([label]+[v for _,v in a+c]))})
+                names=' '.join([label]+[v for _,v in a+c])
+                split=re.sub(r'(?<=[a-z])(?=[A-Z])',' ',names.replace('_',' '))
+                tags=sorted({m.lastgroup for m in atlas.RX.finditer(names+' '+split)})
                 if tags:rows.append([label,b.start_point.row+1,end,tags,a,c])
         else:stack.extend(f.named_children)
     return [path,atlas.hashlib.sha256(data).hexdigest(),bool(rows),count,int(t.root_node.has_error),rows,len(rows)]

@@ -9,3 +9,8 @@ def sample(repo,tag,call):
 group=[sample('a','approval','approve')]+[sample('b','transfer','publish')]*55+[sample('c','transfer','export')]
 assert list(behavior.pairs(group))==list(behavior.pairs(group[::-1]))==[[group[1],group[-1]]]
 
+
+guard=rows('py','def do_undo(self,x):\n if x: return\n self.cmd_undo()\n self.state.flag = True')
+assert guard and 'recovery' in guard[0][3]
+assert guard[0][-1]==[[3,'call:cmd_undo'],[4,'write:flag']]
+assert rows('js','function doUndo(x){if(x) return; apply()}')
