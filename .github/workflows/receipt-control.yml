@@ -1,0 +1,56 @@
+name: Check artifact outcomes against actual members
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  examples:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: mkdir sample && printf 'ok\n' > sample/one.txt
+      - id: empty
+        uses: actions/upload-artifact@v4
+        with:
+          name: no-input
+          path: sample/two.txt
+      - id: strict
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: strict-empty
+          path: sample/two.txt
+          if-no-files-found: error
+      - id: partial
+        uses: actions/upload-artifact@v4
+        with:
+          name: partial
+          path: |
+            sample/one.txt
+            sample/two.txt
+          if-no-files-found: error
+      - uses: actions/download-artifact@v4
+        with:
+          name: partial
+          path: readback
+      - name: Assert observed control outcomes
+        env:
+          EMPTY: ${{ steps.empty.outcome }}
+          STRICT: ${{ steps.strict.outcome }}
+          FINAL: ${{ steps.strict.conclusion }}
+          PARTIAL: ${{ steps.partial.outcome }}
+        run: |
+          python - <<'PY'
+          import json,os,pathlib
+          statuses=[os.environ[k] for k in ('EMPTY','STRICT','FINAL','PARTIAL')]
+          files=sorted(str(p.relative_to('readback')) for p in pathlib.Path('readback').rglob('*') if p.is_file())
+          assert statuses==['success','failure','success','success'],statuses
+          assert files==['one.txt'],files
+          assert pathlib.Path('readback/one.txt').read_bytes()==b'ok\n'
+          pathlib.Path('observed.json').write_text(json.dumps(dict(statuses=statuses,observed=files,expected=['one.txt','two.txt'])))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: proof
+          path: observed.json
+          if-no-files-found: error
+
