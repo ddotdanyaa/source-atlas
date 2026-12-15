@@ -8,7 +8,7 @@ def method(node):
     if not isinstance(node,ast.Call):return ''
     return getattr(node.func,'attr',getattr(node.func,'id',''))
 
-def cases(f):
+def cases(f,detail=False):
     for i,stmt in enumerate(f.body):
         if not isinstance(stmt,(ast.With,ast.AsyncWith)):continue
         if not any(method(x.context_expr) in ('raises','assertRaises','assertRaisesRegex') for x in stmt.items):continue
@@ -20,16 +20,25 @@ def cases(f):
         reads=sorted({method(n) for t in tail for n in ast.walk(t.test)} & {
             'read_text','read_bytes','read','exists','is_file','is_dir','get_run','get_task',
             'get_state','read_flow_run','get_result','read_task_run','load','load_file'})
-        yield [f.lineno,stmt.lineno,tail[0].lineno,tail[-1].lineno,f.end_lineno,stmt.end_lineno,reads,len(tail)]
+        info=len(tail)
+        if detail:
+            if not set(reads)&{'read_bytes','read_text'}:continue
+            test=next(t for t in tail if any(method(n) in ('read_text','read_bytes') for n in ast.walk(t.test)))
+            before=f.body[i+1:f.body.index(test)]
+            names={method(n) for n in ast.walk(stmt) if method(n)}-{'raises','assertRaises','assertRaisesRegex'}
+            other={method(n) for s in before for n in ast.walk(s) if method(n)}
+            info=[len(tail),test.lineno,len(before),sum(not isinstance(s,ast.Assert) for s in before),
+                  bool(other),bool(names&other),any(isinstance(s,(ast.For,ast.AsyncFor,ast.If,ast.While,ast.Match)) for s in before)]
+        yield [f.lineno,stmt.lineno,tail[0].lineno,tail[-1].lineno,f.end_lineno,stmt.end_lineno,reads,info]
 
-def extract(path,data):
+def extract(path,data,detail=False):
     r=[path,digest(data),False,0,0,[],0]
     if b'assert' not in data or (b'raises' not in data and b'assertRaises' not in data):return r
     try:
         for f in ast.walk(ast.parse(data)):
             if isinstance(f,(ast.FunctionDef,ast.AsyncFunctionDef)) and f.name.startswith('test'):
                 r[3]+=1
-                r[5].extend(cases(f))
+                r[5].extend(cases(f,detail))
         r[6]=len(r[5])
     except (ValueError,TypeError,SyntaxError,RecursionError,OverflowError,UnicodeError):
         r[4:]=[1,[],0]
