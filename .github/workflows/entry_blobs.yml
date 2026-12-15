@@ -1,0 +1,26 @@
+name: Check pinned entry blob identities
+on: workflow_dispatch
+permissions:
+  actions: read
+  contents: read
+jobs:
+  objects:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          gh api repos/ddotdanyaa/source-atlas/actions/artifacts/16824339318/zip > files.zip
+          gh api repos/ddotdanyaa/source-atlas/actions/artifacts/16838239887/zip > out.zip
+          python entry_blobs.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report
+          path: blobs.jsonl
+          if-no-files-found: error
+          retention-days: 14
