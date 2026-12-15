@@ -5,6 +5,7 @@ import collections,concurrent.futures,hashlib,io,json,re,sys,urllib.request,urll
 from pathlib import Path,PurePosixPath
 from receipt_policy import mapping,text
 import yaml
+import output_transition
 def sha(x):return hashlib.sha256(x).hexdigest()
 def get(repo,rev,path,limit):
     assert re.fullmatch(r'[\w.-]+/[\w.-]+',repo) and re.fullmatch('[a-f0-9]{40}',rev)
@@ -57,6 +58,7 @@ def inspect(job):
         return dict(out,state='ok',entry_sha=sha(code),size=len(code),**compare(outputs,code))
     except Exception as e:return dict(out,state=stage+'_'+type(e).__name__,http=getattr(e,'code',None))
 def control():
+    output_transition.check()
     data=b"runs: {using: node24, main: './dist/index.js'}\noutputs: {one: {}, two: {}}"
     assert parse(data)==('node24','dist/index.js',['one','two'])
     assert resolve('restore/action.yml','../dist/restore-only/index.js')=='dist/restore-only/index.js'
@@ -82,17 +84,23 @@ def main():
             if host=='github.com' and PurePosixPath(p).name in ('action.yml','action.yaml'):
                 jobs.append((r,s,p,digest))
     cache={}
+    old=[]
     previous=Path('previous.zip')
     if previous.exists():
         assert sha(previous.read_bytes())=='cd0848d18cf82905e38283ab03003bd8793eff5eeb1e836abc6a211684de65c1'
         for r in map(json.loads,zipfile.ZipFile(previous).read('entries.jsonl').splitlines()):
-            if r['state'] in ('ok','non_node'):
-                cache[r['repo'],r['rev'],r['path'],r['digest']]=r
+            old.append(r)
+            if output_transition.reusable(r):
+                cache[output_transition.key(r)]=r
     with concurrent.futures.ThreadPoolExecutor(5) as pool:
         rows=list(pool.map(lambda j:cache[j] if j in cache else inspect(j),jobs))
     assert len(rows)==len(jobs) and len(rows)>0
     stats=dict(pins=len(pins),manifests=len(rows),projects=len({r['repo'] for r in rows}),states=collections.Counter(r['state'] for r in rows),limits='Indexed GitHub paths only. Main entry file only. Literal patterns can match comments or bundled libraries. Dynamic names, imports, pre and post scripts not resolved. No behavior claims.')
     stats['reused']=sum(j in cache for j in jobs)
+    annotated,changes=output_transition.report(old,rows)
+    assert changes['origin']['reused']==stats['reused']
+    stats.update(changes)
+    Path('transitions.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in annotated))
     Path('report.json').write_text(json.dumps(stats,indent=2))
     Path('entries.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in rows))
     print(stats)

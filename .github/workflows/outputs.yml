@@ -29,6 +29,7 @@ jobs:
           name: report
           path: |
             entries.jsonl
+            transitions.jsonl
             report.json
           if-no-files-found: error
           retention-days: 14
