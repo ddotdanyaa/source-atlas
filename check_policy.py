@@ -9,3 +9,6 @@ assert not policy('example/'+p,b)[2]
 for bad in [b'jobs: [',b'jobs: {}\njobs: {}',b'jobs: &a {}',b'jobs: {test: {steps: 3}}']:
     assert policy(p,bad)[4]==1
 assert policy(p,b'jobs: {example: {uses: reusable}}')[4:]==[0,[],0]
+
+import yaml
+assert 'workflow_dispatch' in yaml.load(Path('.github/workflows/policies.yml').read_bytes(),Loader=yaml.BaseLoader)['on']
