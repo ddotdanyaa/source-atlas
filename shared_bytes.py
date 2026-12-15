@@ -2,7 +2,10 @@
 from pathlib import Path
 import collections,json,hashlib,io,zipfile,itertools
 def sha(x):return hashlib.sha256(x).hexdigest()
-def compare(index,pins):
+def eligible(path):
+    p=path.lower().split('/')
+    return not set(p[:-1])&{'vendor','node_modules','third_party','third-party','vendored','dist','build','generated'} and p[-1].rsplit('.',1)[-1] in {'py','js','jsx','ts','tsx','go','rs','cs','rb','java','kt','c','cpp','h','swift','php','scala','vue','svelte','sh','lua','dart','ex','exs','clj','fs','m','jl','r','zig','hs'}
+def compare(index,pins,filter_path=None):
     seen={}
     totals=collections.Counter()
     rows=[]
@@ -15,7 +18,7 @@ def compare(index,pins):
         for path,(digest,lines,size) in files.items():
             assert len(digest)==64
             totals['paths']+=1
-            if size>=1024 and lines>=10:
+            if size>=1024 and lines>=10 and (filter_path is None or filter_path(path)):
                 valid.append(bytes.fromhex(digest))
         unique=set(valid)
         for h in unique:
@@ -39,6 +42,8 @@ def compare(index,pins):
     totals['pair_incidences']=sum(pairs.values())
     return dict(counts=totals,rows=rows,pairs=[[i,j,n] for (i,j),n in sorted(pairs.items())])
 def checks():
+    assert eligible('src/test.py') and not eligible('src/vendor/math.py')
+    assert not eligible('ui/DIST/index.ts') and not eligible('guide.md')
     b=io.BytesIO()
     with zipfile.ZipFile(b,'w') as z:
         for x in 'abc':
@@ -55,7 +60,7 @@ if __name__=='__main__':
     pins=Path('corpus.txt').read_text().splitlines()
     assert len(set(pins))==len(pins)==1096
     with zipfile.ZipFile(io.BytesIO(buf)) as z,zipfile.ZipFile(io.BytesIO(z.read('index.zip'))) as index:
-        report=compare(index,pins)
-    report.update(index=sha(buf),corpus=sha(Path('corpus.txt').read_bytes()),rule='All indexed file types, >=1024 bytes and >=10 lines, one vote per SHA-256 per revision. No inference of provenance or semantics.')
+        report=compare(index,pins,eligible)
+    report.update(index=sha(buf),corpus=sha(Path('corpus.txt').read_bytes()),rule='Selected code extensions outside common dependency and build directories, >=1024 bytes and >=10 lines. Not an authorship or semantic classification.')
     print(report['counts'])
     Path('shared.json').write_text(json.dumps(report))
