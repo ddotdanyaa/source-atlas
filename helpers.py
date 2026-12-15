@@ -45,5 +45,5 @@ def candidates(path,data):
     return result
 
 if __name__=='__main__':
-    run(candidates,'module_function_references','LF-normalized callers and helper ASTs. Direct bare calls in top-level function bodies only. Skips comprehensions and nested scopes. Rebinding and runtime reachability unknown. Changed ASTs include docstrings.')
+    run(candidates,'module_function_references',limits='LF-normalized callers and helper ASTs. Direct bare calls in top-level function bodies only. Skips comprehensions and nested scopes. Rebinding and runtime reachability unknown. Changed ASTs include docstrings.')
 

@@ -42,12 +42,15 @@ def extract(path,data):
     except (ValueError,TypeError,SyntaxError,RecursionError,OverflowError,UnicodeError):result[4]=1
     return result
 def run(analyzer=extract, metric='module_numeric_references',
+        corpus='guard_order.txt',
         limits='Top-level Python functions and direct literal numeric module assignments only. LF normalized. Global scope classification cannot prove runtime binding or reachability. Errors and no Python reported separately.'):
-    atlas.EXT={'.py'};atlas.CORPUS='guard_order.txt';atlas.SHARDS=12
+    atlas.EXT={'.py'};atlas.CORPUS=corpus;atlas.SHARDS=12
     atlas.LIMIT_MB=2048;atlas.SOURCE_BYTES=900000000;atlas.SOURCE_SECONDS=1200;atlas.DOWNLOAD_TIMEOUT=240
     atlas.analyze=analyzer
     lines=Path(atlas.CORPUS).read_text().splitlines()
-    assert sorted(lines)==sorted(Path('corpus.txt').read_text().splitlines())
+    full=Path('corpus.txt').read_text().splitlines()
+    if corpus=='guard_order.txt':assert sorted(lines)==sorted(full)
+    else:assert len(set(lines))==len(lines) and set(lines)<=set(full)
     atlas.main()
     out=Path('out')
     if sys.argv[1]!='merge':
