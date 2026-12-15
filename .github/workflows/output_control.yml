@@ -1,0 +1,39 @@
+name: Measure direct step outputs on a local example
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sample:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      mapped: ${{ steps.example.outputs.extra }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: example
+        uses: ./output_fixture
+      - run: |
+          echo "visible=$VISIBLE extra=$EXTRA absent=$ABSENT"
+          test "$VISIBLE" = declared
+          test "$EXTRA" = additional
+          test -z "$ABSENT"
+        env:
+          VISIBLE: ${{ steps.example.outputs.visible }}
+          EXTRA: ${{ steps.example.outputs.extra }}
+          ABSENT: ${{ steps.example.outputs.absent }}
+  after:
+    needs: sample
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "mapped=$MAPPED extra=$EXTRA"
+          test "$MAPPED" = additional
+          test -z "$EXTRA"
+        env:
+          MAPPED: ${{ needs.sample.outputs.mapped }}
+          EXTRA: ${{ needs.sample.outputs.extra }}
+

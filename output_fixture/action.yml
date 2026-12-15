@@ -1,0 +1,9 @@
+name: Output observation
+description: Compare a declared value and an unlisted control in a local test
+outputs:
+  visible:
+    description: Named field
+runs:
+  using: node24
+  main: main.js
+
