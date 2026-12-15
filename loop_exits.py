@@ -4,6 +4,18 @@ from pathlib import Path
 import atlas
 from bindings import digest
 
+def exhausted(loop):
+    if not loop.orelse:
+        return None
+    body=loop.orelse
+    tail=body[-1]
+    kind=type(tail).__name__
+    if isinstance(tail,ast.Return) and isinstance(tail.value,ast.Constant):
+        if type(tail.value.value) is bool:
+            kind='return_true' if tail.value.value else 'return_false'
+    return dict(first=body[0].lineno,last=tail.end_lineno,tail=kind,
+                syntax=digest(ast.dump(ast.Module(body=body,type_ignores=[])).encode()))
+
 def extract(path,data):
     r=[path,digest(data),False,0,0,[],0]
     if b'break' not in data or b'True' not in data:return r
@@ -20,7 +32,7 @@ def extract(path,data):
                     if not isinstance(cond,ast.If) or not isinstance(cond.body[-1],ast.Break):continue
                     kinds=sorted({type(x).__name__ for x in ast.walk(cond.test) if isinstance(x,ast.cmpop)})
                     follow=[type(x).__name__ for x in f.body[i+1:-1]]
-                    r[5].append([f.lineno,loop.lineno,cond.lineno,cond.body[-1].lineno,last.lineno,kinds,follow,bool(loop.orelse)])
+                    r[5].append([f.lineno,loop.lineno,cond.lineno,cond.body[-1].lineno,last.lineno,kinds,follow,exhausted(loop)])
         r[6]=len(r[5])
     except (ValueError,TypeError,SyntaxError,RecursionError,OverflowError,UnicodeError):
         r[4:]=[1,[],0]
@@ -61,11 +73,17 @@ def main(analyze=extract, corpus='guard_order.txt', metric='conditional_loop_exi
                 assert (repo,rev) in expected and not errors and count==len(items)
                 for a,b,c,e,f,k,tail,other in items:
                     assert a<b<c<=e<=f and (description or e<f)
-                    counts['intervening_statements']+=bool(tail)
-                    counts['direct']+=not tail
+                    if analyze is extract and other:
+                        counts['loop_else_'+other['tail']]+=1
+                    else:
+                        counts['intervening_statements']+=bool(tail)
+                        counts['direct']+=not tail
             z.write(src,src.name)
     report.update(metric='conditional_loop_exits',counts=counts,limits='Python files with break and True byte markers. Direct if ending in break inside top-level loops before terminal return True. No reachability, intent, or outcome inferred. Definitions counted only after prefilter.')
     assert sum(counts.values())==report['totals']['calls']
+    if analyze is extract:
+        report['format_version']=2
+        report['limits']+=' Loop else classified separately by last statement, lines and AST digest. Path outcomes and callees not resolved.'
     if description:
         report.update(metric=metric,limits=description)
     Path('report.json').write_text(json.dumps(report,indent=2))
