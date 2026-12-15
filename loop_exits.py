@@ -26,17 +26,19 @@ def extract(path,data):
         r[4:]=[1,[],0]
     return r
 
-def main():
+def main(analyze=extract, corpus='guard_order.txt', metric='conditional_loop_exits', description=None):
     atlas.EXT={'.py'}
-    atlas.CORPUS='guard_order.txt'
+    atlas.CORPUS=corpus
     atlas.SHARDS=12
     atlas.LIMIT_MB=2048
     atlas.SOURCE_BYTES=900000000
     atlas.SOURCE_SECONDS=1200
     atlas.DOWNLOAD_TIMEOUT=240
-    atlas.analyze=extract
+    atlas.analyze=analyze
     lines=Path(atlas.CORPUS).read_text().splitlines()
-    assert sorted(lines)==sorted(Path('corpus.txt').read_text().splitlines())
+    full=Path('corpus.txt').read_text().splitlines()
+    if corpus=='guard_order.txt':assert sorted(lines)==sorted(full)
+    else:assert lines and len(lines)==len(set(lines)) and set(lines)<=set(full)
     atlas.main()
     out=Path('out')
     if sys.argv[1]!='merge':
@@ -58,11 +60,13 @@ def main():
                 repo,rev,path,sha,_,_,errors,items,count=json.loads(raw)
                 assert (repo,rev) in expected and not errors and count==len(items)
                 for a,b,c,e,f,k,tail,other in items:
-                    assert a<b<c<=e<f
+                    assert a<b<c<=e<=f and (description or e<f)
                     counts['intervening_statements']+=bool(tail)
                     counts['direct']+=not tail
             z.write(src,src.name)
     report.update(metric='conditional_loop_exits',counts=counts,limits='Python files with break and True byte markers. Direct if ending in break inside top-level loops before terminal return True. No reachability, intent, or outcome inferred. Definitions counted only after prefilter.')
     assert sum(counts.values())==report['totals']['calls']
+    if description:
+        report.update(metric=metric,limits=description)
     Path('report.json').write_text(json.dumps(report,indent=2))
 if __name__=='__main__':main()
