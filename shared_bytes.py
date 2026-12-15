@@ -5,7 +5,7 @@ def sha(x):return hashlib.sha256(x).hexdigest()
 def eligible(path):
     p=path.lower().split('/')
     return not set(p[:-1])&{'vendor','node_modules','third_party','third-party','vendored','dist','build','generated'} and p[-1].rsplit('.',1)[-1] in {'py','js','jsx','ts','tsx','go','rs','cs','rb','java','kt','c','cpp','h','swift','php','scala','vue','svelte','sh','lua','dart','ex','exs','clj','fs','m','jl','r','zig','hs'}
-def compare(index,pins,filter_path=None):
+def compare(index,pins):
     seen={}
     totals=collections.Counter()
     rows=[]
@@ -18,7 +18,7 @@ def compare(index,pins,filter_path=None):
         for path,(digest,lines,size) in files.items():
             assert len(digest)==64
             totals['paths']+=1
-            if size>=1024 and lines>=10 and (filter_path is None or filter_path(path)):
+            if size>=1024 and lines>=10 and eligible(path):
                 valid.append(bytes.fromhex(digest))
         unique=set(valid)
         for h in unique:
@@ -48,11 +48,13 @@ def checks():
     with zipfile.ZipFile(b,'w') as z:
         for x in 'abc':
             z.writestr(sha(x.encode()),json.dumps({p:[sha(v.encode()),10,n] for p,v,n in [
-                ('left','x',1024),('right','x',1024),('own',x,2048),('tiny','z',1023)]}))
+                ('left.py' if x!='c' else 'vendor/left.py','x',1024),
+                ('right.py' if x!='c' else 'right.md','x',1024),
+                ('own.rs',x,2048),('tiny.js','z',1023),('dist/min.js','bundle',2000)]}))
     with zipfile.ZipFile(b) as z:
         r=compare(z,list('abcd'))
-        assert r['pairs']==[[1,2,1],[1,3,1],[2,3,1]]
-        assert r['rows'][0]==[1,'indexed',4,3,2,1] and r['rows'][3][1]=='absent'
+        assert r['pairs']==[[1,2,1]]
+        assert r['rows']==[[1,'indexed',5,3,2,1],[2,'indexed',5,3,2,1],[3,'indexed',5,1,1,0],[4,'absent',0,0,0,0]]
 if __name__=='__main__':
     checks()
     buf=Path('files.zip').read_bytes()
@@ -60,7 +62,7 @@ if __name__=='__main__':
     pins=Path('corpus.txt').read_text().splitlines()
     assert len(set(pins))==len(pins)==1096
     with zipfile.ZipFile(io.BytesIO(buf)) as z,zipfile.ZipFile(io.BytesIO(z.read('index.zip'))) as index:
-        report=compare(index,pins,eligible)
+        report=compare(index,pins)
     report.update(index=sha(buf),corpus=sha(Path('corpus.txt').read_bytes()),rule='Selected code extensions outside common dependency and build directories, >=1024 bytes and >=10 lines. Not an authorship or semantic classification.')
     print(report['counts'])
     Path('shared.json').write_text(json.dumps(report))
