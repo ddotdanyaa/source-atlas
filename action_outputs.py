@@ -15,14 +15,25 @@ def get(repo,rev,path,limit):
         buf=r.read(limit+1)
         if len(buf)>limit:raise OverflowError()
         return buf
-def parse(data):
+def resolve(manifest,entry):
+    if not re.fullmatch(r'[\w./-]+\.(?:js|cjs|mjs)',entry) or entry.startswith('/'):raise ValueError()
+    parts=list(PurePosixPath(manifest).parent.parts)
+    if any(v in ('/','..') for v in parts):raise ValueError()
+    for token in entry.split('/'):
+        if token in ('','.'):continue
+        if token=='..':
+            if not parts:raise ValueError()
+            parts.pop()
+        else:parts.append(token)
+    return '/'.join(parts)
+def parse(data,path='action.yml'):
     if any(isinstance(t,(yaml.tokens.AliasToken,yaml.tokens.AnchorToken)) for t in yaml.scan(data)):raise ValueError()
     m=mapping(yaml.compose(data,Loader=yaml.BaseLoader))
     runs=mapping(m['runs'])
     using=text(runs['using'])
     if not re.fullmatch('node[0-9]+',using):return
     entry=text(runs['main'])
-    if not re.fullmatch(r'(?:\./)?[\w./-]+\.(?:js|cjs|mjs)',entry) or entry.startswith('/') or '..' in entry.split('/'):raise ValueError()
+    entry=resolve(path,entry)
     outputs=list(mapping(m['outputs'])) if 'outputs' in m else []
     return using,entry,outputs
 def compare(outputs,buf):
@@ -36,10 +47,10 @@ def inspect(job):
         buf=get(repo,rev,path,750000)
         assert sha(buf)==digest
         stage='parse'
-        info=parse(buf)
+        info=parse(buf,path)
         if not info:return dict(out,state='non_node')
         runtime,entry,outputs=info
-        target=str(PurePosixPath(path).parent/entry)
+        target=entry
         out.update(runtime=runtime,target=target,outputs=outputs)
         stage='entry'
         code=get(repo,rev,target,8000000)
@@ -47,9 +58,11 @@ def inspect(job):
     except Exception as e:return dict(out,state=stage+'_'+type(e).__name__,http=getattr(e,'code',None))
 def control():
     data=b"runs: {using: node24, main: './dist/index.js'}\noutputs: {one: {}, two: {}}"
-    assert parse(data)==('node24','./dist/index.js',['one','two'])
+    assert parse(data)==('node24','dist/index.js',['one','two'])
+    assert resolve('restore/action.yml','../dist/restore-only/index.js')=='dist/restore-only/index.js'
+    assert resolve('a/b/action.yml','../../dist/entry.js')=='dist/entry.js'
     assert parse(b'runs: {using: composite}') is None
-    for bad in [data.replace(b'./dist',b'../dist'),data.replace(b'one',b'two')]:
+    for bad in [data.replace(b'./dist',b'../dist'),data.replace(b'one',b'two'),data.replace(b'./dist',b'/dist')]:
         try:parse(bad)
         except ValueError:pass
         else:raise AssertionError
@@ -68,9 +81,18 @@ def main():
         for p,(digest,_,_) in files.items():
             if host=='github.com' and PurePosixPath(p).name in ('action.yml','action.yaml'):
                 jobs.append((r,s,p,digest))
-    with concurrent.futures.ThreadPoolExecutor(5) as pool:rows=list(pool.map(inspect,jobs))
+    cache={}
+    previous=Path('previous.zip')
+    if previous.exists():
+        assert sha(previous.read_bytes())=='cd0848d18cf82905e38283ab03003bd8793eff5eeb1e836abc6a211684de65c1'
+        for r in map(json.loads,zipfile.ZipFile(previous).read('entries.jsonl').splitlines()):
+            if r['state'] in ('ok','non_node'):
+                cache[r['repo'],r['rev'],r['path'],r['digest']]=r
+    with concurrent.futures.ThreadPoolExecutor(5) as pool:
+        rows=list(pool.map(lambda j:cache[j] if j in cache else inspect(j),jobs))
     assert len(rows)==len(jobs) and len(rows)>0
     stats=dict(pins=len(pins),manifests=len(rows),projects=len({r['repo'] for r in rows}),states=collections.Counter(r['state'] for r in rows),limits='Indexed GitHub paths only. Main entry file only. Literal patterns can match comments or bundled libraries. Dynamic names, imports, pre and post scripts not resolved. No behavior claims.')
+    stats['reused']=sum(j in cache for j in jobs)
     Path('report.json').write_text(json.dumps(stats,indent=2))
     Path('entries.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in rows))
     print(stats)

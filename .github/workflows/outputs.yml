@@ -20,6 +20,9 @@ jobs:
       - run: gh api repos/ddotdanyaa/source-atlas/actions/artifacts/16824339318/zip > files.zip
         env:
           GH_TOKEN: ${{ github.token }}
+      - run: gh api repos/ddotdanyaa/source-atlas/actions/artifacts/16837565525/zip > previous.zip
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: python action_outputs.py
       - uses: actions/upload-artifact@v4
         with:
