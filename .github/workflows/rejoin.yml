@@ -1,0 +1,25 @@
+name: Check synthetic replay after losing a socket
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  control:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --ignore-scripts --no-audit --no-fund --save-exact playwright-core@1.56.1 ws@8.18.3
+      - run: node rejoin_check.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-controls
+          path: |
+            observed/
+            package-lock.json
+          retention-days: 14
+          if-no-files-found: error
+
