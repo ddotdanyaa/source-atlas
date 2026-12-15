@@ -27,6 +27,11 @@ def resolve(manifest,entry):
             parts.pop()
         else:parts.append(token)
     return '/'.join(parts)
+def shape(data):
+    root=yaml.compose(data,Loader=yaml.BaseLoader)
+    if root is None:return 'empty_document'
+    if isinstance(root,yaml.SequenceNode):return 'sequence'
+    return 'has_runs' if 'runs' in mapping(root) else 'missing_runs'
 def parse(data,path='action.yml'):
     if any(isinstance(t,(yaml.tokens.AliasToken,yaml.tokens.AnchorToken)) for t in yaml.scan(data)):raise ValueError()
     m=mapping(yaml.compose(data,Loader=yaml.BaseLoader))
@@ -48,17 +53,19 @@ def inspect(job):
         buf=get(repo,rev,path,750000)
         assert sha(buf)==digest
         stage='parse'
+        out['shape']=shape(buf)
         info=parse(buf,path)
         if not info:return dict(out,state='non_node')
         runtime,entry,outputs=info
         target=entry
         out.update(runtime=runtime,target=target,outputs=outputs)
         stage='entry'
-        code=get(repo,rev,target,8000000)
+        code=get(repo,rev,target,32000000)
         return dict(out,state='ok',entry_sha=sha(code),size=len(code),**compare(outputs,code))
     except Exception as e:return dict(out,state=stage+'_'+type(e).__name__,http=getattr(e,'code',None))
 def control():
     output_transition.check()
+    assert [shape(x) for x in [b'# fake',b'- item',b'jobs: {}',b'runs: {}']]==['empty_document','sequence','missing_runs','has_runs']
     data=b"runs: {using: node24, main: './dist/index.js'}\noutputs: {one: {}, two: {}}"
     assert parse(data)==('node24','dist/index.js',['one','two'])
     assert resolve('restore/action.yml','../dist/restore-only/index.js')=='dist/restore-only/index.js'

@@ -26,10 +26,11 @@ def annotate(old,new):
             origin='reused'
         elif reusable(r):origin='resolved_on_retry'
         else:origin='still_unresolved'
-        yield dict(r,origin=origin,prior=prev['state'] if prev else None,comparison=classify(r))
+        yield dict(r,origin=origin,prior=prev['state'] if prev else None,prior_http=prev.get('http') if prev else None,comparison=classify(r))
 def check():
     x=dict(repo='p/q',rev='abc',path='action.yml',digest='0',state='ok',extra=['b'],outputs=[],literal=['b'],missing_name=[])
     bad=dict(x,state='parse_ValueError')
+    assert list(annotate([dict(bad,http=503)],[x]))[0]['prior_http']==503
     assert list(annotate([x],[x]))[0]['comparison']=='literal_difference'
     assert list(annotate([bad],[x]))[0]['origin']=='resolved_on_retry'
     assert list(annotate([bad],[bad]))[0]['origin']=='still_unresolved'
