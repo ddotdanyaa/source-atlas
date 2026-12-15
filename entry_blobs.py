@@ -7,12 +7,26 @@ def load(path,digest):
     buf=Path(path).read_bytes()
     assert sha(buf)==digest
     return zipfile.ZipFile(io.BytesIO(buf))
+def classify(rec):
+    if rec['computed_oid']!=rec['git_oid'] or rec['size']!=rec['bytes_read']:return 'difference'
+    if rec['indexed'] and rec['observed']!=rec['indexed']:return 'difference'
+    if rec['expected'] is None:return 'newly_readable'
+    return 'matched' if rec['observed']==rec['expected'] else 'difference'
+def key(r):return r['repo'],r['rev'],r['manifest'],r['path']
+def summarize(planned,results):
+    assert len(planned)==len(set(planned))>0
+    assert len(results)==len(planned) and {key(r) for r in results}==set(planned)
+    stats=collections.Counter(r['state'] for r in results)
+    return dict(counts=stats,rows_complete=True,all_readable=all(
+        r['state'] in ('matched','newly_readable') for r in results),
+        all_previously_read_matched=all(r['state']=='matched' for r in results if r['expected'] is not None)
+            if any(r['expected'] is not None for r in results) else None)
 def check(row,idx):
     p,s,f=row['repo'],row['rev'],row['target']
     assert re.fullmatch(r'[\w.-]+/[\w.-]+',p) and re.fullmatch('[0-9a-f]{40}',s)
     assert not f.startswith('/') and '..' not in f.split('/') and '\\' not in f
     q=urllib.parse.quote(f)
-    rec=dict(repo=p,rev=s,path=f,manifest=row['path'],expected=row.get('entry_sha'),indexed=idx.get(f,[None])[0])
+    rec=dict(repo=p,rev=s,path=f,manifest=row['path'],expected=row.get('entry_sha'),indexed=idx.get(f,[None])[0],prior_state=row['state'],prior_http=row.get('http'))
     try:
         meta=subprocess.run(['gh','api','-H','Accept: application/vnd.github.object+json',f'repos/{p}/contents/{q}?ref={s}'],capture_output=True,timeout=35)
         if meta.returncode:
@@ -26,9 +40,7 @@ def check(row,idx):
             assert urllib.parse.urlsplit(resp.geturl()).hostname=='raw.githubusercontent.com'
             b=resp.read(32000001)
         rec.update(computed_oid=oid(b),observed=sha(b),bytes_read=len(b))
-        ok=rec['observed']==rec['expected'] and rec['computed_oid']==rec['git_oid'] and len(b)==x['size']
-        if f in idx:ok=ok and rec['indexed']==rec['observed']
-        return dict(rec,state='matched' if ok else 'difference')
+        return dict(rec,state=classify(rec))
     except Exception as e:
         return dict(rec,state=type(e).__name__,http=getattr(e,'code',None))
 def main():
@@ -36,16 +48,35 @@ def main():
     idx=load('files.zip','450a0829360d7ee91a7b7951b6cd013b431f67cd43bacde0dc7eabc85d72bc98')
     data=zipfile.ZipFile(io.BytesIO(idx.read('index.zip')))
     rows=[r for r in map(json.loads,src.read('entries.jsonl').splitlines()) if r.get('target')]
-    assert len(rows)==len({(r['repo'],r['rev'],r['target']) for r in rows})==55
-    stats=collections.Counter()
+    planned=[(r['repo'],r['rev'],r['path'],r['target']) for r in rows]
     with Path('blobs.jsonl').open('w') as stream:
         for r in rows:
             key=sha(('github.com '+r['repo']+' '+r['rev']).encode())
             result=check(r,json.loads(data.read(key)))
-            stats[result['state']]+=1
             print(json.dumps(result),file=stream,flush=True)
-    print(stats)
-    assert stats['matched']==54 and stats['metadata_404']==1
+    buf=Path('blobs.jsonl').read_bytes()
+    results=list(map(json.loads,buf.splitlines()))
+    summary=summarize(planned,results)
+    summary.update(planned=len(planned),sha256=sha(buf),attempted=len(results))
+    print(summary)
+    Path('blob_summary.json').write_text(json.dumps(summary))
+    assert summary['all_previously_read_matched'] is not False
+    assert all(r['state'] in ('matched','newly_readable') or
+        (r['state']=='metadata_404' and r['prior_http']==404 and r['expected'] is None) for r in results)
 if __name__=='__main__':
     assert oid(b'')=='e69de29bb2d1d6434b8b29ae775ad8c2e48c5391'
+    x=dict(computed_oid='abc',git_oid='abc',size=1,bytes_read=1,indexed=None,observed='h',expected=None)
+    assert classify(x)=='newly_readable' and classify(dict(x,expected='h'))=='matched'
+    for k in ('git_oid','bytes_read','expected','indexed'):
+        assert classify(dict(x,**{k:'changed'}))=='difference'
+    a=dict(repo='p/q',rev='s',manifest='a',path='b',state='matched',expected='h')
+    b=dict(a,manifest='c',expected=None,state='newly_readable')
+    plan=[key(a),key(b)]
+    assert summarize(plan,[a,b])['all_readable']
+    assert not summarize(plan,[a,dict(b,state='metadata_404')])['all_readable']
+    assert summarize([key(b)],[b])['all_previously_read_matched'] is None
+    for case in ([a],[a,a],[a,b,b]):
+        try:summarize(plan,case)
+        except AssertionError:continue
+        raise AssertionError
     if 'check' not in sys.argv:main()

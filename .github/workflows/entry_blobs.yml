@@ -21,6 +21,8 @@ jobs:
         if: always()
         with:
           name: report
-          path: blobs.jsonl
+          path: |
+            blobs.jsonl
+            blob_summary.json
           if-no-files-found: error
           retention-days: 14
