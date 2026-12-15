@@ -18,24 +18,34 @@ async function run(){
    [data-state=offline]{color:#9e2626} small{display:block;margin-top:18px;color:#51667a}
    </style><h1>Reconnection experiment</h1><section><article>Activity label<strong></strong></article><article>Avatar activity<strong></strong></article><article>Delivered items<strong></strong></article></section><small></small>`)
   await page.evaluate(url=>{
-    let socket,seq=0,seen,wait,live,connected,items,kind,terminal
-    window.reset=(name,hasPanel)=>{seen=wait=live=connected=false;items=0;kind=name;terminal=hasPanel}
+    let socket,seq=0,seen,wait,live,connected,items,kind,terminal,present
+    window.historyLog=[]
+    window.reset=(name,hasPanel)=>{seen=wait=live=connected=false;items=new Set();kind=name;terminal=hasPanel;present=true}
     function paint(event){
-      const label=terminal&&!connected?'offline':!seen?'unknown':wait?'idle':'working'
-      const values=[label,live?'active':'at rest',String(items)]
-      document.querySelectorAll('strong').forEach((el,i)=>{el.textContent=values[i];el.dataset.state=values[i]})
+      const label=!present?'absent':terminal&&!connected?'offline':!seen?'unknown':wait?'idle':'working'
+      const values=[label,live?'active':'at rest',String(items.size)]
+      document.querySelectorAll('strong').forEach((el,i)=>{
+        el.parentElement.hidden=i<2&&!present
+        el.textContent=values[i];el.dataset.state=values[i]
+      })
       document.querySelector('small').textContent=kind+' / '+event
-      window.observation={seq:++seq,label,live,items,event,connected,seen}
+      const display=[...document.querySelectorAll('strong')].filter(e=>e.getClientRects().length).map(e=>e.innerText)
+      window.observation={seq:++seq,label,live,items:items.size,event,connected,seen,present,kind,display}
+      window.historyLog.push(window.observation)
     }
     window.join=()=>{
       socket=new WebSocket(url)
       socket.onopen=()=>{connected=true;paint('open')}
       socket.onclose=()=>{connected=false;paint('close')}
       socket.onmessage=({data})=>{
-        if(data==='snapshot'){wait=false;live=false}
-        if(data==='removed'){seen=live=wait=false}
-        if(data==='active'||data==='waiting'){seen=true;wait=data==='waiting';live=!wait}
-        if(data==='receipt')items++
+        if(data.startsWith('[')){
+          present=JSON.parse(data).includes(7)
+          wait=false;live=false
+          if(!present)seen=false
+        }
+        if(data==='removed'){present=seen=live=wait=false}
+        if(present&&(data==='active'||data==='waiting')){seen=true;wait=data==='waiting';live=!wait}
+        if(data.startsWith('receipt:'))items.add(data.slice(8))
         paint(data)
       }
     }
@@ -43,8 +53,8 @@ async function run(){
   let seq=0
   async function observe(event){
     await page.waitForFunction(([n,e])=>window.observation?.seq===n&&window.observation.event===e,[++seq,event],{timeout:4000})
-    const reading=await page.evaluate(()=>({...window.observation,display:[...document.querySelectorAll('strong')].map(e=>e.innerText)}))
-    assert.deepEqual(reading.display,[reading.label,reading.live?'active':'at rest',String(reading.items)])
+    const reading=await page.evaluate(()=>window.observation)
+    assert.deepEqual(reading.display,reading.present?[reading.label,reading.live?'active':'at rest',String(reading.items)]:[String(reading.items)])
     return reading
   }
   async function join(){
@@ -54,14 +64,17 @@ async function run(){
     await observe('open')
     return socket
   }
-  for(const [name,before,after,terminal,expect] of [
+  for(const [name,before,after,terminal,expect,ids=[7]] of [
     ['No activity recorded',null,null,true,'unknown'],
     ['Prior work, silent replay','active',null,true,'working'],
     ['Earlier waiting, silent replay','waiting',null,true,'working'],
     ['Explicit waiting','active','waiting',true,'idle'],
     ['Explicit activity','active','active',true,'working'],
-    ['Removed from snapshot','active','removed',true,'unknown'],
-    ['No terminal panel','active',null,false,'working']
+    ['Explicit removal after snapshot','active','removed',true,'absent'],
+    ['No terminal panel','active',null,false,'working'],
+    ['Missing from empty snapshot','active',null,true,'absent',[]],
+    ['Different agent in snapshot','active',null,true,'absent',[8]],
+    ['Same agent among others','active',null,true,'working',[8,7]]
   ]){
     await page.evaluate(([n,t])=>window.reset(n,t),[name,terminal])
     let socket=await join()
@@ -69,20 +82,27 @@ async function run(){
     if(before)await send(before)
     socket.terminate()
     const disconnected=await observe('close')
-    if(terminal)assert.equal(disconnected.label,'offline')
+    assert.equal(disconnected.label,terminal?'offline':'working')
     socket=await join()
-    let last=await send('snapshot')
+    const snapshot=await send(JSON.stringify(ids))
+    assert.equal(snapshot.present,ids.includes(7))
+    let last=snapshot
     if(after)last=await send(after)
     assert.equal(last.label,expect)
     assert.equal(last.live,after==='active')
     assert.equal(last.items,0)
     await page.screenshot({path:'observed/case-'+out.length+'.png'})
-    const delivered=await send('receipt')
+    const delivered=await send('receipt:A')
     assert.equal(delivered.items,1);assert.equal(delivered.label,last.label)
-    out.push({name,disconnected,last,delivered})
+    const repeated=await send('receipt:A')
+    const another=await send('receipt:B')
+    assert.equal(repeated.items,1);assert.equal(another.items,2)
+    out.push({name,disconnected,snapshot,last,delivered,repeated,another})
     socket.close();await observe('close')
   }
-  fs.writeFileSync('observed/observations.json',JSON.stringify({chrome:browser.version(),out},null,2))
+  const history=await page.evaluate(()=>window.historyLog)
+  assert.equal(history.length,seq)
+  fs.writeFileSync('observed/observations.json',JSON.stringify({chrome:browser.version(),out,history},null,2))
  }finally{await browser.close();wss.close()}
 }
 run().catch(e=>{console.error(e);process.exit(1)})
