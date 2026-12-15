@@ -59,15 +59,16 @@ def checks():
     assert not run(b'f(w.A,w.B)') and not run(b'f(1)')
     assert run(b'f(w.A,w)')[0][-1]==[2]
     assert not extract('f.go',head+b'f(w.A)}')[5]
-def main():
+def main(analyze=extract,controls=None):
     checks()
+    if controls:controls()
     if sys.argv[1]=='check':return
     targets=list(json.loads(Path('init_targets.json').read_text()))
     assert set(targets)<=set(Path('corpus.txt').read_text().splitlines()) and len(targets)==208
     atlas.CORPUS='field_order.txt';atlas.SHARDS=12;atlas.LIMIT_MB=2048
     Path(atlas.CORPUS).write_text('\n'.join(targets)+'\n')
     atlas.SOURCE_BYTES=900000000;atlas.SOURCE_SECONDS=1200;atlas.DOWNLOAD_TIMEOUT=240
-    atlas.EXT={'.go'};atlas.analyze=extract
+    atlas.EXT={'.go'};atlas.analyze=analyze
     atlas.main()
     out=Path('out')
     if sys.argv[1]!='merge':
@@ -85,8 +86,15 @@ def main():
             f=out/f'exits-{i}.jsonl'
             for p,s,path,sha,_,_,errors,items,count in map(json.loads,f.read_text().splitlines()):
                 assert path.endswith('_test.go') and not errors and len(items)==count
-                for x in items:c['other_use' if x[-1] else 'selectors_only']+=1
+                for x in items:
+                    if analyze is extract:c['other_use' if x[-1] else 'selectors_only']+=1
+                    else:c['empty_literal']+=1
             z.write(f,f.name)
+    if analyze is not extract:
+        report.update(metric='Go direct calls with empty literals',counts=c,limits='Same file named function and argument position. Guards are direct field != nil only. No type resolution, execution, or quality judgment.')
+        Path('report.json').write_text(json.dumps(report,indent=2))
+        assert sum(c.values())==report['totals']['calls']
+        return
     report.update(metric='Go comparison helper fields',counts=c,limits='208 previously selected Go revisions. Same-file literal only. No call binding, type checking, alias handling, test execution or claims of missing coverage. Counts of read files include non-test Go files.')
     Path('report.json').write_text(json.dumps(report,indent=2))
     assert sum(c.values())==report['totals']['calls']
